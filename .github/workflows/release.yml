@@ -4,6 +4,7 @@ name: Release
 #  - cli-assets builds the Windows and Linux CLI and desktop GUI and attaches
 #    senbei-<version>-<target>.zip (both binaries, README, LICENSE, the Asul
 #    font license, and the legal notice extracted from README.md).
+#  - macos-assets attaches the universal macOS ZIP with Senbei.app and the CLI.
 #  - deploy-web rebuilds the browser app and pushes it to Cloudflare Pages
 #    (https://senbei.pages.dev). Requires two repository secrets:
 #    CLOUDFLARE_API_TOKEN (Pages:Edit) and CLOUDFLARE_ACCOUNT_ID. The Pages
@@ -60,6 +61,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ github.event.release.tag_name }}" "stage/${{ env.package }}".* --clobber
+
+  macos-assets:
+    runs-on: macos-15
+    permissions:
+      contents: write # attach assets to the release
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build and verify the universal macOS package
+        id: package
+        run: bash scripts/package-macos.sh
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: gh release upload --clobber -- "$RELEASE_TAG" "$ARCHIVE"
 
   deploy-web:
     runs-on: ubuntu-latest

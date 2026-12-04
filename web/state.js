@@ -2,7 +2,7 @@
 
 import { DEFAULT_LIMIT_MIB, baseName, candidateKind, dirName } from './model.js';
 
-export const VERSION = '1.4.0';
+export const VERSION = '1.4.1';
 
 export const state = {
   /** Added inputs: one group for loose files, one for each folder. */

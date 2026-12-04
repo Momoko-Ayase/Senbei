@@ -10,7 +10,7 @@ use super::UnpackError;
 /// Unsectioned payload bytes, overlays, and zero-fill sections are allowed.
 pub fn check_protected_pe(input: &[u8]) -> Result<(), UnpackError> {
     check(input).map_err(|issue| UnpackError::InvalidProtectedPe {
-        issue: issue.into(),
+        issue: Box::new(issue.into()),
     })
 }
 

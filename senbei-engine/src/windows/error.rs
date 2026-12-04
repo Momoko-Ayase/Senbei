@@ -133,7 +133,7 @@ pub enum UnpackError {
     NotCrackProof,
 
     #[error("invalid protected PE: {issue}")]
-    InvalidProtectedPe { issue: Message },
+    InvalidProtectedPe { issue: Box<Message> },
 
     #[error("invalid PE header offset {offset} for {input_len}-byte input")]
     InvalidPeOffset { offset: i64, input_len: usize },

@@ -21,7 +21,10 @@ Launch the native desktop app:
 cargo run --release -p senbei-gui
 ```
 
-The native release workflow packages the CLI and desktop app together for Windows and Linux. The desktop app supports files and folders, Android libraries and app packages, inspection, hex views, and report export.
+Releases include the CLI and desktop app for Windows, Linux, and macOS. The desktop app supports files and folders, Android libraries and app packages, inspection, hex views, and report export.
+
+> [!NOTE]
+> For macOS, the `Senbei.app` (senbei-gui) is not notarized, so Gatekeeper may block it on first launch. Go to System Preferences → Security & Privacy → General and click "Open Anyway" to allow it.
 
 Full documentation: <https://xn--ri8h.gitbook.io/crackproof-research/senbei>
 

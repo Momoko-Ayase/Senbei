@@ -1,8 +1,8 @@
 [package]
 name = "senbei-wasm"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2024"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 description = "WebAssembly bindings for senbei (browser frontend assets live in web/)"
 license = "AGPL-3.0-only"
 

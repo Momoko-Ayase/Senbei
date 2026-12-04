@@ -119,16 +119,11 @@ fn visible(item: &Item, view: &ViewState) -> bool {
     {
         return false;
     }
-    if !view.search.is_empty()
-        && !name_matches(&item.name, &view.search)
-        && !item
+    name_matches(&item.name, &view.search)
+        || item
             .entries()
             .iter()
             .any(|entry| name_matches(format::base_name(entry_inner(&entry.name)), &view.search))
-    {
-        return false;
-    }
-    true
 }
 
 /// Draw one group; returns how many rows it showed.

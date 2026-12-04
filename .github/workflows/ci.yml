@@ -92,6 +92,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build and verify the universal macOS package
+        id: package
+        run: bash scripts/package-macos.sh
+      # Upload the ZIP as-is to preserve Unix executable bits without nesting ZIPs.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
   web:
     runs-on: ubuntu-latest
     steps:
