@@ -9,7 +9,7 @@
     <key>CFBundleIconFile</key>
     <string>Senbei.icns</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.pages.senbei</string>
+    <string>moe.momokko.senbei</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>

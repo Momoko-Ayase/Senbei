@@ -666,6 +666,33 @@ impl SystemFonts {
     /// The UI, semibold, and monospace faces for `lang`: the language's own
     /// font first (so shared punctuation takes its shape), the other CJK
     /// fonts after it for names in other scripts.
+    #[cfg(target_os = "macos")]
+    pub fn set_for(&mut self, lang: Lang) -> FontSet {
+        // PingFang isn't always available as a face with usable outlines.
+        // Keep the built-in Heiti/Hiragino faces as fallbacks.
+        const ZH_CN: &[&str] = &["PingFang SC", "Hiragino Sans GB", "Heiti SC"];
+        const ZH_TW: &[&str] = &["PingFang TC", "Heiti TC", "Songti TC"];
+        const JA: &[&str] = &["Hiragino Sans", "Hiragino Kaku Gothic ProN"];
+        const KO: &[&str] = &["Apple SD Gothic Neo", "AppleGothic"];
+        let own = match lang {
+            Lang::En => &[],
+            Lang::ZhCn => ZH_CN,
+            Lang::ZhTw => ZH_TW,
+            Lang::Ja => JA,
+            Lang::Ko => KO,
+        };
+        let mut ui = own.to_vec();
+        ui.extend(["Helvetica Neue", "Helvetica"]);
+        for families in [JA, ZH_CN, ZH_TW, KO] {
+            if families != own {
+                ui.extend_from_slice(families);
+            }
+        }
+        ui.push("Apple Symbols");
+        self.load_set(&ui, &["Menlo", "Monaco"])
+    }
+
+    #[cfg(not(target_os = "macos"))]
     pub fn set_for(&mut self, lang: Lang) -> FontSet {
         const LATIN: [&str; 3] = ["Segoe UI", "Noto Sans", "DejaVu Sans"];
         let own: &[&str] = match lang {
@@ -697,11 +724,17 @@ impl SystemFonts {
         ui.extend(LATIN);
         ui.extend(others);
         ui.extend(SYMBOLS);
-        let mono = ["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo"];
+        self.load_set(
+            &ui,
+            &["Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo"],
+        )
+    }
+
+    fn load_set(&mut self, ui: &[&str], mono: &[&str]) -> FontSet {
         FontSet {
-            ui: self.faces(&ui, fontique::FontWeight::NORMAL),
-            strong: self.faces(&ui, fontique::FontWeight::SEMI_BOLD),
-            mono: self.faces(&mono, fontique::FontWeight::NORMAL),
+            ui: self.faces(ui, fontique::FontWeight::NORMAL),
+            strong: self.faces(ui, fontique::FontWeight::SEMI_BOLD),
+            mono: self.faces(mono, fontique::FontWeight::NORMAL),
         }
     }
 }
@@ -714,6 +747,41 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_system_fonts_cover_all_ui_languages() {
+        let mut fonts = SystemFonts::new();
+        for (lang, text) in [
+            (Lang::En, "Inspect and unpack"),
+            (Lang::ZhCn, "简体中文：检查与解包"),
+            (Lang::ZhTw, "繁體中文：檢查與解包"),
+            (Lang::Ja, "日本語：静的検査"),
+            (Lang::Ko, "한국어: 검사 및 복구"),
+        ] {
+            let set = fonts.set_for(lang);
+            let ctx = egui::Context::default();
+            ctx.set_fonts(crate::theme::font_definitions(&set));
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                for font in [crate::theme::body(), crate::theme::strong(13.5)] {
+                    assert!(
+                        ui.fonts_mut(|fonts| fonts.has_glyphs(&font, text)),
+                        "{} is missing glyphs for {text:?} in {:?} (faces: {:?})",
+                        lang.tag(),
+                        font.family,
+                        set.ui.iter().map(|face| &face.name).collect::<Vec<_>>()
+                    );
+                }
+                assert!(
+                    ui.fonts_mut(|fonts| {
+                        fonts.has_glyphs(&crate::theme::mono(), "0000 檔案 검사 日本語.dll")
+                    }),
+                    "{} monospace fallback is missing glyphs for a mixed-script file name",
+                    lang.tag(),
+                );
+            });
+        }
+    }
 
     #[test]
     fn package_identification_honors_requested_limits() {
