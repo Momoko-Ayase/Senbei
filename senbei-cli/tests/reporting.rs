@@ -522,16 +522,93 @@ fn fake_protected_pe() -> Vec<u8> {
     bytes[..2].copy_from_slice(b"MZ");
     bytes[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
     bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
-    // IMAGE_FILE_HEADER.Characteristics: not a DLL.
-    bytes[0x86..0x88].copy_from_slice(&0x0102u16.to_le_bytes());
+    // AMD64, one section, executable image (not a DLL).
+    bytes[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+    bytes[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+    bytes[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
+    bytes[0x96..0x98].copy_from_slice(&0x0022u16.to_le_bytes());
     // Optional header magic (PE32+) and no CLR directory.
     bytes[0x98..0x9a].copy_from_slice(&0x20Bu16.to_le_bytes());
+    for (offset, value) in [
+        (0xA8, 0x1000u32), // entry point
+        (0xB8, 0x1000),    // section alignment
+        (0xBC, 0x1000),    // file alignment
+        (0xD0, 0x2000),    // SizeOfImage
+        (0xD4, 0x1000),    // SizeOfHeaders
+        (0x104, 16),       // NumberOfRvaAndSizes
+        (0x190, 0x1000),   // .text virtual size
+        (0x194, 0x1000),   // .text RVA
+        (0x198, 0x1000),   // .text raw size
+        (0x19C, 0x1000),   // .text raw offset
+        (0x1AC, 0x6000_0020),
+    ] {
+        bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    bytes[0x188..0x18D].copy_from_slice(b".text");
     // Header key table: keys[0] = cell[0]; keys[1] = keys[0] ^ cell[1].
     let cell0 = 0x1234_5678u32;
     let cell1 = cell0 ^ MAGIC;
     bytes[4096..4100].copy_from_slice(&cell0.to_le_bytes());
     bytes[4100..4104].copy_from_slice(&cell1.to_le_bytes());
     bytes
+}
+
+#[test]
+fn protected_pe_with_truncated_section_is_blocked_before_any_route() {
+    let td = tempfile::tempdir().unwrap();
+    let input = td.path().join("app.dll");
+    let mut bytes = fake_protected_pe();
+    bytes[0x96..0x98].copy_from_slice(&0x2022u16.to_le_bytes()); // DLL: both routes are possible.
+    bytes.truncate(0x1F00);
+    std::fs::write(&input, bytes).unwrap();
+    let before = tree(td.path());
+
+    for (mode, exit, status) in [("inspect", 0, "recognized"), ("unpack", 1, "error")] {
+        let mut args = vec![mode, input.to_str().unwrap(), "--json"];
+        if mode == "unpack" {
+            args.extend(["--out", td.path().to_str().unwrap()]);
+        }
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(exit));
+        let value = parse_json(&output);
+        let report = &value["inputs"][0];
+        assert_eq!(report["status"], status);
+        let profile = &report["profile"];
+        assert_eq!(profile["recognition"], "recognized");
+        assert_eq!(profile["recovery"], "blocked");
+        assert_eq!(profile["static_validation"], "not_run");
+        assert_eq!(profile["candidates"].as_array().unwrap().len(), 2);
+        assert!(
+            profile["candidates"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|c| c["outcome"] == "not_attempted")
+        );
+        let error = profile["errors"][0].as_str().unwrap();
+        assert!(
+            error.contains("0x1000..0x2000") && error.contains("0x1F00"),
+            "{error}"
+        );
+        assert!(report["outputs"].as_array().unwrap().is_empty());
+        if mode == "inspect" {
+            assert_eq!(
+                report["research"]["input"]["pe"]["sections"][0]["raw_in_bounds"],
+                false
+            );
+            assert_eq!(
+                report["research"]["input"]["protection"]["probe"]["reason"],
+                "protected PE failed structural precheck"
+            );
+            assert!(
+                report["research"]["trace"]["events"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+    assert_eq!(tree(td.path()), before);
 }
 
 #[test]

@@ -7,6 +7,7 @@ mod inspect;
 pub mod integrity;
 mod layout;
 pub(crate) mod parallel;
+mod preflight;
 pub mod research;
 
 use senbei_crypto::primitives;
@@ -37,6 +38,7 @@ pub use inspect::{
 pub use integrity::{
     IntegrityFinding, IntegrityReport, IntegritySeverity, check as check_integrity,
 };
+pub use preflight::check_protected_pe;
 pub use research::{
     AddressSpace, ResearchEvent, ResearchStage, ResearchTrace, TraceAddress, TraceValue,
     with_research_trace, with_research_trace_limited,
@@ -211,11 +213,12 @@ pub fn unpack_auto(input: &[u8]) -> Result<(Kind, Vec<u8>), UnpackError> {
 /// stdout when `verbose` is true. Output bytes are identical regardless.
 pub fn unpack_auto_v(input: &[u8], verbose: bool) -> Result<(Kind, Vec<u8>), UnpackError> {
     let detected = detect(input).ok_or(UnpackError::NotCrackProof)?;
+    preflight::check_recovery_input(input)?;
     let out = match detected.kind {
-        Kind::NativeExe | Kind::ManagedExe => unpack_exe_v(input, verbose)?,
+        Kind::NativeExe | Kind::ManagedExe => exe::recover_exe(input, verbose)?,
         Kind::NativeDll | Kind::ManagedDll => select_dll_layout(
-            || dll::unpack_dll_v(input, verbose),
-            || exe::unpack_v(input, verbose),
+            || dll::recover_dll(input, verbose),
+            || exe::recover_exe(input, verbose),
         )?,
     };
     Ok((detected.kind, out))
@@ -313,14 +316,17 @@ pub fn unpack_auto_profiled_v(
         profile.push_error(error.message());
         return (profile, Err(error));
     };
+    if let Err(error) = preflight_profiled(input, &mut profile) {
+        return (profile, Err(error));
+    }
     let result = match detected.kind {
         Kind::NativeExe | Kind::ManagedExe => {
             run_exe_attempt(&mut profile, input, verbose).map(|out| (detected.kind, out))
         }
         Kind::NativeDll | Kind::ManagedDll => select_dll_layout_profiled(
             &mut profile,
-            || dll::unpack_dll_v(input, verbose),
-            || exe::unpack_v(input, verbose),
+            || dll::recover_dll(input, verbose),
+            || exe::recover_exe(input, verbose),
         )
         .map(|out| (detected.kind, out)),
     };
@@ -352,8 +358,18 @@ pub fn unpack_exe_profiled_v(
     profile
         .candidates
         .retain(|attempt| attempt.layout == LayoutKind::ExeStyle);
+    if let Err(error) = preflight_profiled(input, &mut profile) {
+        return (profile, Err(error));
+    }
     let result = run_exe_attempt(&mut profile, input, verbose);
     (profile, result)
+}
+
+fn preflight_profiled(input: &[u8], profile: &mut ProtectionProfile) -> Result<(), UnpackError> {
+    preflight::check_recovery_input(input).inspect_err(|error| {
+        profile.recovery = RecoveryStatus::Blocked;
+        profile.push_error(error.message());
+    })
 }
 
 fn run_exe_attempt(
@@ -362,7 +378,7 @@ fn run_exe_attempt(
     verbose: bool,
 ) -> Result<Vec<u8>, UnpackError> {
     emit_text(ResearchStage::Header, "route", "exe_style");
-    match exe::unpack_v(input, verbose) {
+    match exe::recover_exe(input, verbose) {
         Ok(out) => {
             let report = integrity::check(&out);
             let warnings = profile_messages(&report, ProfileSeverity::Warning);

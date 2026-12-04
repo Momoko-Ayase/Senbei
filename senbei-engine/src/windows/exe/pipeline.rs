@@ -26,13 +26,11 @@ fn prot_rva_to_off(file_data: &[u8], pe_header: u32, rva: u32) -> Option<u32> {
 }
 
 pub fn unpack_v(input: &[u8], verbose: bool) -> Result<Vec<u8>, UnpackError> {
-    const HEADER_LEN: usize = 4128;
-    if input.len() < HEADER_LEN {
-        return Err(UnpackError::InputTooShort {
-            actual: input.len(),
-            required: HEADER_LEN,
-        });
-    }
+    super::super::preflight::check_recovery_input(input)?;
+    recover_exe(input, verbose)
+}
+
+pub(crate) fn recover_exe(input: &[u8], verbose: bool) -> Result<Vec<u8>, UnpackError> {
     // The pipeline chases offsets read out of the decrypted image; on a
     // truncated/garbled-but-detected file those run out of bounds. Trap any
     // such panic and report it as corrupt input so the library never unwinds

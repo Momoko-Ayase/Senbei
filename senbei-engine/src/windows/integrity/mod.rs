@@ -250,8 +250,8 @@ pub fn check(out: &[u8]) -> IntegrityReport {
         .enumerate()
         .map(|(i, section)| {
             if section.raw_size != 0 {
-                let end = section.raw_offset.wrapping_add(section.raw_size) as usize;
-                if end > file_len {
+                let end = section.raw_end();
+                if end > file_len as u64 {
                     r.push(
                         IntegritySeverity::Fatal,
                         Msg::SectionRawPastEof {

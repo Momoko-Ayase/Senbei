@@ -1794,9 +1794,13 @@ fn unpack_one_researched(
     };
     // The bytes recovery will actually see. A companion that pairs replaces
     // the stub's payload region; anything else leaves the file as it is.
-    let spliced = companion
-        .as_deref()
-        .and_then(|payload| crate::windows::splice_companion(&stub, payload));
+    let spliced = if research && companion.is_some() {
+        crate::windows::prepare_companion(&stub, companion.as_deref())
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
     let (view, input_view) = match spliced.as_deref() {
         Some(view) => (view, crate::report::ResearchInputView::SplicedCompanion),
         None => (stub.as_slice(), crate::report::ResearchInputView::Original),

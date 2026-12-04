@@ -1,6 +1,6 @@
 //! Conservative recognition of the loader's external-file declaration.
 
-use super::{HEADER_OFF, splice_companion};
+use super::{HEADER_OFF, companion_matches, splice_companion};
 use senbei_engine::UnpackError;
 
 /// Recognize the observed PE32+ loader entry record, rather than guessing from
@@ -83,19 +83,26 @@ fn expects_companion(input: &[u8]) -> Option<()> {
     Some(())
 }
 
-pub(super) fn prepare_companion(
+pub(crate) fn prepare_companion(
     input: &[u8],
     companion: Option<&[u8]>,
 ) -> Result<Option<Vec<u8>>, UnpackError> {
-    let spliced = companion.and_then(|payload| splice_companion(input, payload));
-    if spliced.is_none() && expects_companion(input).is_some() {
+    if let Some(payload) = companion.filter(|payload| companion_matches(input, payload)) {
+        // Check the physical stub before replacing its bytes. A matching
+        // payload must not conceal EOF damage in the sections of the stub.
+        if senbei_engine::detect(input).is_some() {
+            senbei_engine::check_protected_pe(input)?;
+        }
+        return Ok(splice_companion(input, payload));
+    }
+    if expects_companion(input).is_some() {
         return Err(if companion.is_some() {
             UnpackError::CompanionMismatch
         } else {
             UnpackError::CompanionMissing
         });
     }
-    Ok(spliced)
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -184,6 +191,28 @@ pub(super) mod tests {
             error,
             UnpackError::CompanionMissing | UnpackError::CompanionMismatch
         ));
+    }
+
+    #[test]
+    fn matching_companion_does_not_hide_a_truncated_stub_or_payload() {
+        let input = stub();
+        let payload = &input[HEADER_OFF..];
+        for (stub, payload) in [
+            (&input[..input.len() - 1], payload),
+            (input.as_slice(), &payload[..payload.len() - 1]),
+        ] {
+            let (profile, result) = super::super::unpack_bytes_profiled(stub, Some(payload));
+            assert!(matches!(
+                result,
+                Err(UnpackError::InvalidProtectedPe { .. })
+            ));
+            assert_eq!(profile.recovery, senbei_engine::RecoveryStatus::Blocked);
+            assert!(
+                profile.candidates.iter().all(|attempt| {
+                    attempt.outcome == senbei_engine::AttemptOutcome::NotAttempted
+                })
+            );
+        }
     }
 
     #[test]

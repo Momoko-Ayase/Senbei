@@ -8,6 +8,7 @@ use crate::atomic::write_atomic;
 use anyhow::Context;
 
 mod companion;
+pub(crate) use companion::prepare_companion;
 
 pub(crate) fn is_pe_extension(path: &Path) -> bool {
     path.extension()
@@ -425,14 +426,20 @@ fn write_u32_at(buf: &mut [u8], off: usize, val: u32) {
 /// at offset 4096 — a 32-byte match on the key-table/magic region that confirms
 /// the pairing and leaves ordinary (non-companion) inputs untouched.
 pub fn splice_companion(stub: &[u8], comp: &[u8]) -> Option<Vec<u8>> {
-    let hdr_end = HEADER_OFF + 32;
-    if stub.len() >= hdr_end && comp.len() >= 32 && stub[HEADER_OFF..hdr_end] == comp[..32] {
+    if companion_matches(stub, comp) {
         let mut spliced = Vec::with_capacity(HEADER_OFF + comp.len());
         spliced.extend_from_slice(&stub[..HEADER_OFF]);
         spliced.extend_from_slice(comp);
         return Some(spliced);
     }
     None
+}
+
+fn companion_matches(stub: &[u8], comp: &[u8]) -> bool {
+    match (stub.get(HEADER_OFF..HEADER_OFF + 32), comp.get(..32)) {
+        (Some(stub), Some(comp)) => stub == comp,
+        _ => false,
+    }
 }
 
 /// Detect `bytes` and run the right pipeline. Spliced external companions use
@@ -588,7 +595,7 @@ fn unpack_bytes_profiled_impl(
                     .candidates
                     .retain(|attempt| attempt.layout == unpacker::LayoutKind::ExeStyle);
             }
-            profile.push_error(error.to_string());
+            profile.push_error(error.message());
             return (profile, Err(error));
         }
     };
@@ -840,9 +847,8 @@ mod tests {
     // -----------------------------------------------------------------------
 
     fn detected_dll_without_companion_declaration() -> Vec<u8> {
-        // Header key table at 4096 makes `detect` succeed; the rest of the
-        // file is deliberately not a valid protected image, so recovery fails
-        // after recognition. That is exactly the evidence path under test.
+        // The protected signature and PE envelope are valid; the synthetic
+        // payload fails after preflight, when recovery is actually attempted.
         let mut data = vec![0_u8; 0x1100];
         data[..2].copy_from_slice(b"MZ");
         data[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
@@ -852,6 +858,16 @@ mod tests {
         data[0x80 + 20..0x80 + 22].copy_from_slice(&0xf0u16.to_le_bytes());
         data[0x80 + 22..0x80 + 24].copy_from_slice(&0x2000u16.to_le_bytes());
         data[0x80 + 24..0x80 + 26].copy_from_slice(&0x20bu16.to_le_bytes());
+        for (offset, word) in [
+            (0xd0, 0x2000),  // SizeOfImage
+            (0xd4, 0x1000),  // SizeOfHeaders
+            (0x190, 0x100),  // section virtual size
+            (0x194, 0x1000), // section RVA
+            (0x198, 0x100),  // section raw size
+            (0x19c, 0x1000), // section raw offset
+        ] {
+            write_u32_at(&mut data, offset, word);
+        }
         let key0 = 1u32;
         let cell = key0 ^ 0x4E4E_4F4B;
         data[HEADER_OFF..HEADER_OFF + 4].copy_from_slice(&key0.to_le_bytes());

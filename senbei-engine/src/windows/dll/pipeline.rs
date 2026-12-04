@@ -569,20 +569,17 @@ pub fn unpack_dll(input: &[u8]) -> Result<Vec<u8>, UnpackError> {
 /// Like [`unpack_dll`], but prints detailed `[N/9]` step progress to stdout when
 /// `verbose` is true. Output bytes are identical regardless.
 pub fn unpack_dll_v(input: &[u8], verbose: bool) -> Result<Vec<u8>, UnpackError> {
+    super::super::preflight::check_recovery_input(input)?;
+    recover_dll(input, verbose)
+}
+
+pub(crate) fn recover_dll(input: &[u8], verbose: bool) -> Result<Vec<u8>, UnpackError> {
     // Trap any out-of-bounds panic from a truncated/garbled file and report it
     // as a clean error so the public API stays panic-free.
     super::super::catch_unpack(move || unpack_dll_inner(input, verbose))
 }
 
 fn unpack_dll_inner(input: &[u8], verbose: bool) -> Result<Vec<u8>, UnpackError> {
-    const HEADER_LEN: usize = 4128;
-    if input.len() < HEADER_LEN {
-        return Err(UnpackError::InputTooShort {
-            actual: input.len(),
-            required: HEADER_LEN,
-        });
-    }
-
     // `file_data` and `original_file_data` both borrow the same protected input.
     let file_data = input;
     let original_file_data = input;
@@ -1497,16 +1494,26 @@ mod tests {
     use crate::windows::MAGIC_KONN;
     use crate::windows::research::{ResearchTrace, with_research_trace};
 
-    /// A protected-shaped header `unpack_dll_inner` accepts far enough to emit
-    /// the header key events, then rejects at the PE offset check. Detection
-    /// fields are the same shape the synthetic detection test uses.
+    /// A structurally valid PE32+ envelope with a synthetic protection
+    /// header. It passes the precheck but has no recoverable payload.
     fn protected_header_input() -> Vec<u8> {
         let mut data = vec![0u8; 0x1200];
-        let pe = 0x80i32;
-        data[60..64].copy_from_slice(&pe.to_le_bytes());
-        data[pe as usize..pe as usize + 4].copy_from_slice(b"PE\0\0");
-        // PE32+ optional header magic at pe + 24.
-        data[pe as usize + 24..pe as usize + 26].copy_from_slice(&0x20Bu16.to_le_bytes());
+        data[..2].copy_from_slice(b"MZ");
+        write_u32(&mut data, 0x3C, 0x80);
+        data[0x80..0x84].copy_from_slice(b"PE\0\0");
+        data[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+        data[0x94..0x96].copy_from_slice(&0xF0u16.to_le_bytes());
+        data[0x98..0x9A].copy_from_slice(&0x20Bu16.to_le_bytes());
+        for (offset, value) in [
+            (0xD0, 0x2000),  // SizeOfImage
+            (0xD4, 0x1000),  // SizeOfHeaders
+            (0x190, 0x200),  // section virtual size
+            (0x194, 0x1000), // section RVA
+            (0x198, 0x200),  // section raw size
+            (0x19C, 0x1000), // section raw offset
+        ] {
+            write_u32(&mut data, offset, value);
+        }
         // Header key derivation: keys[0] = word(4096); keys[1] = keys[0] ^ word(4100).
         let key0 = 1u32;
         data[4096..4100].copy_from_slice(&key0.to_le_bytes());

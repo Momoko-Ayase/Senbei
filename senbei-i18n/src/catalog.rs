@@ -116,11 +116,20 @@ pub enum Msg {
     },
     ZeroSizeOfImage,
     SectionTablePastEof,
+    InvalidSizeOfHeaders {
+        size: u32,
+    },
     SectionRawPastEof {
         index: usize,
         start: u32,
-        end: usize,
+        end: u64,
         file_len: usize,
+    },
+    SectionRawOverlapsHeaders {
+        index: usize,
+    },
+    SectionVirtualPastImage {
+        index: usize,
     },
     NoBaseRelocations,
     ZeroEntryPoint,

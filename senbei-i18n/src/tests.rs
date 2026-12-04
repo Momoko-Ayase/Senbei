@@ -216,6 +216,9 @@ fn sample_msgs() -> Vec<Msg> {
         Msg::MissingPeSignature { offset: 0x80 },
         Msg::BadOptionalMagic { magic: 0x20C },
         Msg::ImplausibleSectionCount { count: 97 },
+        Msg::InvalidSizeOfHeaders { size: 0x200 },
+        Msg::SectionRawOverlapsHeaders { index: 1 },
+        Msg::SectionVirtualPastImage { index: 2 },
         Msg::SectionRawPastEof {
             index: 3,
             start: 0x400,

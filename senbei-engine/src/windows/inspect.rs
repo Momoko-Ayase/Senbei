@@ -1182,9 +1182,15 @@ fn inspect_protection(
     // An unrelated file can carry a coherent-looking word table by accident;
     // reporting its raw/decoded words is fine, running the pipeline's
     // discovery over it is not.
-    let (probe, scratch) = if magic_recognized {
-        decode_prefix_probe(input, &info, payload.as_ref(), limits, issues)
+    let blocked = if !magic_recognized {
+        Some("header magic is not a supported protection header")
+    } else if let Err(error) = super::check_protected_pe(input) {
+        issues.push(InspectionSeverity::Warning, "pe", error.to_string());
+        Some("protected PE failed structural precheck")
     } else {
+        None
+    };
+    let (probe, scratch) = if let Some(reason) = blocked {
         (
             PrefixProbe {
                 status: ProbeOutcome::Unavailable,
@@ -1194,10 +1200,12 @@ fn inspect_protection(
                 tail_bytes: 0,
                 limit_bytes: limits.prefix_scratch_bytes,
                 first_words: Vec::new(),
-                reason: Some("header magic is not a supported protection header"),
+                reason: Some(reason),
             },
             None,
         )
+    } else {
+        decode_prefix_probe(input, &info, payload.as_ref(), limits, issues)
     };
     let discovery = discover_shell(input, payload.as_ref(), &probe, scratch.as_deref(), limits);
 
@@ -2241,7 +2249,10 @@ mod tests {
         let file_len = source + prefix_len + 0x1000;
         let mut data = pe32(file_len, &sample_sections());
         let opt = PE_OFF + 24;
-        // PE32+ optional header: magic + ImageBase (u64) + SizeOfImage.
+        // PE32+'s optional header is 16 bytes longer than PE32's.
+        data.copy_within(SECTION_TABLE..SECTION_TABLE + 40, SECTION_TABLE + 16);
+        data[SECTION_TABLE..SECTION_TABLE + 16].fill(0);
+        data[PE_OFF + 20..PE_OFF + 22].copy_from_slice(&0xF0_u16.to_le_bytes());
         data[opt..opt + 2].copy_from_slice(&0x20B_u16.to_le_bytes());
         data[opt + 24..opt + 32].copy_from_slice(&0x1_4000_0000_u64.to_le_bytes());
         data[opt + 56..opt + 60].copy_from_slice(&SIZE_OF_IMAGE.to_le_bytes());

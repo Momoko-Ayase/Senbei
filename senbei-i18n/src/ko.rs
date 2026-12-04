@@ -101,6 +101,9 @@ pub(crate) fn msg(msg: &Msg) -> Cow<'static, str> {
         Msg::ImplausibleSectionCount { count } => format!("비정상적인 섹션 수 {count}").into(),
         Msg::ZeroSizeOfImage => "SizeOfImage가 0입니다".into(),
         Msg::SectionTablePastEof => "섹션 테이블이 파일 끝을 넘어 확장됩니다".into(),
+        Msg::InvalidSizeOfHeaders { size } => format!("SizeOfHeaders 0x{size:X} 값이 PE 헤더 배치와 일치하지 않습니다").into(),
+        Msg::SectionRawOverlapsHeaders { index } => format!("섹션 #{index}의 원시 데이터가 PE 헤더와 겹칩니다").into(),
+        Msg::SectionVirtualPastImage { index } => format!("섹션 #{index}의 가상 주소 범위가 SizeOfImage를 벗어납니다").into(),
         Msg::SectionRawPastEof {
             index,
             start,

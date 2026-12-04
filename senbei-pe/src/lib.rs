@@ -21,6 +21,13 @@ pub struct Section {
     pub characteristics: u32,
 }
 
+impl Section {
+    /// Exclusive end of the declared file range, without wrapping on 32-bit hosts.
+    pub fn raw_end(self) -> u64 {
+        u64::from(self.raw_offset) + u64::from(self.raw_size)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Headers {
     pub pe_offset: usize,

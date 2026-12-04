@@ -132,6 +132,9 @@ pub enum UnpackError {
     #[error("not a CrackProof-protected file")]
     NotCrackProof,
 
+    #[error("invalid protected PE: {issue}")]
+    InvalidProtectedPe { issue: Message },
+
     #[error("invalid PE header offset {offset} for {input_len}-byte input")]
     InvalidPeOffset { offset: i64, input_len: usize },
 
@@ -271,6 +274,12 @@ impl UnpackError {
                 required: *required,
             },
             Self::NotCrackProof => Msg::NotProtected,
+            Self::InvalidProtectedPe { issue } => {
+                return match issue.msg() {
+                    Some(msg) => Message::with_text(msg.clone(), self.to_string()),
+                    None => Message::raw(self.to_string()),
+                };
+            }
             Self::InvalidPeOffset { offset, input_len } => Msg::InvalidPeOffset {
                 offset: *offset,
                 input_len: *input_len,
